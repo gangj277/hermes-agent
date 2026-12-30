@@ -199,7 +199,8 @@ export function PortalComposer(props: PortalComposerProps) {
     voiceStatus: dictation.status
   })
 
-  const queued = queuedPrompts[0]
+  // The drawer labels automatic wakes. This line previews the user's next visible prompt.
+  const queued = queuedPrompts.find(entry => !entry.automatic && entry.displayKind !== 'hidden' && !entry.detachedHold)
   const view = composerView({ attachments: attachments.length, composing, dictating, hasTypedChar, queued: Boolean(queued) })
 
   if (conversation.active) {
@@ -226,7 +227,7 @@ export function PortalComposer(props: PortalComposerProps) {
       data-expanded={grown || dictating ? '' : undefined}
       data-slot="portal-composer-body"
     >
-      {view.showQueued && !queuedOverlapsDrawer && (
+      {queued && view.showQueued && !queuedOverlapsDrawer && (
         <div className="portal-composer-queued" data-slot="portal-composer-queued">
           <span className="portal-composer-queued-label">{c.queuedForRun}</span>
           <span className="truncate">{queued.displayText || queued.text}</span>
