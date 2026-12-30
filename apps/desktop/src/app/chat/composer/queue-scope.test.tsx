@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { $widthClass } from '@/app/redesign/breakpoints'
 import type { ClientSessionState } from '@/app/types'
 import type { HermesConnection } from '@/global'
 import { I18nProvider } from '@/i18n/context'
@@ -11,6 +12,7 @@ import { mainComposerScope } from '@/store/composer'
 import { $queuedPromptsBySession, enqueueQueuedPrompt } from '@/store/composer-queue'
 import { $connection } from '@/store/session'
 import { $sessionStates } from '@/store/session-states'
+import { $shellChoice } from '@/store/shell-variant'
 
 import { composerPlainText, RICH_INPUT_SLOT } from './rich-editor'
 import type { ChatBarProps, ChatBarState } from './types'
@@ -21,6 +23,8 @@ afterEach(() => {
   cleanup()
   $queuedPromptsBySession.set({})
   $sessionStates.set({})
+  $shellChoice.set(null)
+  $widthClass.set('wide')
   mainComposerScope.clear()
   localStorage.clear()
 })
@@ -76,6 +80,32 @@ it('a new chat does not show the queue of the session just left (#139190)', asyn
 
   view.rerender(<Harness queueSessionKey={null} />)
   expect(screen.queryByText(en.composer.queued(1))).toBeNull()
+})
+
+it('previews the first visible user prompt behind an automatic wake in the compact composer', async () => {
+  $shellChoice.set(true)
+  $widthClass.set('compact')
+  const wake = { attachments: [], automatic: true, id: 'wake', queuedAt: 1, text: '[kanban] Card blocked' }
+  const mine = { attachments: [], id: 'mine', queuedAt: 2, text: 'Check the draft' }
+  const later = { ...mine, id: 'later', queuedAt: 3, text: 'Write a summary' }
+  $queuedPromptsBySession.set({ 'session-a': [wake, mine, later] })
+
+  const { container } = render(<Harness queueSessionKey="session-a" />)
+  const preview = () => container.querySelector('[data-slot="portal-composer-queued"]')
+
+  expect(preview()?.textContent).toContain(mine.text)
+  expect(preview()?.textContent).not.toContain(wake.text)
+  expect($queuedPromptsBySession.get()['session-a']?.map(entry => entry.id)).toEqual(['wake', 'mine', 'later'])
+
+  await act(() => $queuedPromptsBySession.set({ 'session-a': [wake] }))
+  expect(preview()).toBeNull()
+
+  await act(() => $queuedPromptsBySession.set({ 'session-a': [wake, { ...mine, displayKind: 'hidden' }] }))
+  expect(preview()).toBeNull()
+
+  const held = { ...mine, detachedHold: { deadline: 1001, duration: 1000, firstDetectedAt: 1 } }
+  await act(() => $queuedPromptsBySession.set({ 'session-a': [wake, held, later] }))
+  expect(preview()?.textContent).toContain(later.text)
 })
 
 it.each([
